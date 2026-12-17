@@ -28,6 +28,14 @@ void main() {
     expect(hanafi['asr']!.isAfter(shafi['asr']!), isTrue);
   });
 
+  test('hijri date is sane and 99 names complete', () {
+    final h = hijriDate(DateTime(2026, 12, 17));
+    expect(h.y, 1448);
+    expect(h.m, inInclusiveRange(1, 12));
+    expect(names99.length, 99);
+    expect(azkar.length, greaterThan(5));
+  });
+
   test('qibla bearing from Dhaka points west-northwest', () {
     final b = qiblaBearing(23.8103, 90.4125);
     expect(b, inInclusiveRange(275, 285));
