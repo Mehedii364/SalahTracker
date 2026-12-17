@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:just_audio/just_audio.dart';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -251,6 +252,10 @@ class AppState extends ChangeNotifier {
   // qazaNotes[dateKey][waqt] = {'reason': ..., 'note': ...}
   Map<String, Map<String, Map<String, String>>> qazaNotes = {};
   Map<String, String> dailyNotes = {}; // dateKey -> note
+  double quranFont = 22;
+  bool showAr = true, showBn = true, showEn = false;
+  int lastSurah = 1, lastAyah = 1;
+  List<String> ayahBookmarks = []; // "surah:ayah" 
   Map<String, Map<String, String>> prayerNotes = {}; // dateKey -> waqt -> note
   String profile = 'আমি';
 
@@ -317,6 +322,13 @@ class AppState extends ChangeNotifier {
           MapEntry(k, (v as Map<String, dynamic>)
               .map((a, b) => MapEntry(a, '$b'))));
     }
+    quranFont = _p!.getDouble('quranFont') ?? 22;
+    showAr = _p!.getBool('showAr') ?? true;
+    showBn = _p!.getBool('showBn') ?? true;
+    showEn = _p!.getBool('showEn') ?? false;
+    lastSurah = _p!.getInt('lastSurah') ?? 1;
+    lastAyah = _p!.getInt('lastAyah') ?? 1;
+    ayahBookmarks = _p!.getStringList('ayahBookmarks') ?? [];
     final fraw = _p!.getString('fasting');
     if (fraw != null) {
       fasting = (jsonDecode(fraw) as Map<String, dynamic>)
@@ -359,6 +371,13 @@ class AppState extends ChangeNotifier {
     _p?.setString('qazaNotes', jsonEncode(qazaNotes));
     _p?.setString('dailyNotes', jsonEncode(dailyNotes));
     _p?.setString('prayerNotes', jsonEncode(prayerNotes));
+    _p?.setDouble('quranFont', quranFont);
+    _p?.setBool('showAr', showAr);
+    _p?.setBool('showBn', showBn);
+    _p?.setBool('showEn', showEn);
+    _p?.setInt('lastSurah', lastSurah);
+    _p?.setInt('lastAyah', lastAyah);
+    _p?.setStringList('ayahBookmarks', ayahBookmarks);
   }
 
   void update(void Function() fn) {
@@ -1530,9 +1549,9 @@ class MorePage extends StatelessWidget {
         Card(
           child: ListTile(
             leading: const Icon(Icons.book, color: _green),
-            title: Text(s.t('কুরআন — সূরার তালিকা', 'Quran — Surah index')),
-            subtitle: Text(s.t('১১৪ সূরার নাম, পড়তে চাপ দাও (quran.com)',
-                '114 surahs, tap to read (quran.com)')),
+            title: Text(s.t('কুরআন শরীফ — পড়া ও অডিও', 'Quran — read & listen')),
+            subtitle: Text(s.t('আরবি + বাংলা + English, অডিওসহ, অফলাইন পড়া',
+                'Arabic + Bangla + English, audio, offline reading')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(context,
                 MaterialPageRoute(builder: (_) => QuranPage(state: s))),
@@ -1965,39 +1984,391 @@ const surahsBn = [
   'আন-নাসর', 'আল-মাসাদ', 'আল-ইখলাস', 'আল-ফালাক', 'আন-নাস',
 ];
 
-class QuranPage extends StatelessWidget {
+
+class QuranData {
+  static List<dynamic>? _cache;
+  static Future<List<dynamic>> load() async {
+    if (_cache != null) return _cache!;
+    final bytes = await rootBundle.load('assets/quran.json.gz');
+    final raw = GZipCodec().decode(bytes.buffer.asUint8List());
+    _cache = jsonDecode(utf8.decode(raw)) as List<dynamic>;
+    return _cache!;
+  }
+
+  static int globalAyah(List<dynamic> data, int surah, int ayah) {
+    var n = ayah;
+    for (var i = 0; i < surah - 1; i++) {
+      n += (data[i]['ayahs'] as List).length;
+    }
+    return n;
+  }
+}
+
+class QuranPage extends StatefulWidget {
   final AppState state;
   const QuranPage({super.key, required this.state});
   @override
+  State<QuranPage> createState() => _QuranPageState();
+}
+
+class _QuranPageState extends State<QuranPage> {
+  String query = '';
+  @override
   Widget build(BuildContext context) {
-    final s = state;
+    final s = widget.state;
     return Scaffold(
       appBar: AppBar(
-        title: Text(s.t('কুরআন — সূরার তালিকা', 'Quran — Surah index')),
+        title: Text(s.t('কুরআন শরীফ', 'The Quran')),
         backgroundColor: _green,
         foregroundColor: Colors.white,
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: surahsBn.length,
-        itemBuilder: (context, i) => Card(
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: _green,
-              child: Text(s.num(i + 1),
-                  style: const TextStyle(color: Colors.white, fontSize: 13)),
-            ),
-            title: Text('সূরা ${surahsBn[i]}',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(s.t('পড়তে চাপ দাও (quran.com)',
-                'Tap to read (quran.com)')),
-            trailing: const Icon(Icons.open_in_new),
-            onTap: () => launchUrl(
-              Uri.parse('https://quran.com/${i + 1}'),
-              mode: LaunchMode.externalApplication,
+      body: FutureBuilder<List<dynamic>>(
+        future: QuranData.load(),
+        builder: (context, snap) {
+          if (!snap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final data = snap.data!;
+          final filtered = <int>[
+            for (var i = 0; i < 114; i++)
+              if (query.isEmpty ||
+                  surahsBn[i].contains(query) ||
+                  (data[i]['en'] as String)
+                      .toLowerCase()
+                      .contains(query.toLowerCase()) ||
+                  '${i + 1}' == query)
+                i
+          ];
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    TextField(
+                      decoration: InputDecoration(
+                        hintText: s.t('সূরা খোঁজো', 'Search surah'),
+                        prefixIcon: const Icon(Icons.search),
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (v) => setState(() => query = v),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      icon: const Icon(Icons.bookmark),
+                      label: Text(s.t(
+                          'শেষ পড়া: সূরা ${surahsBn[s.lastSurah - 1]}, আয়াত ${s.num(s.lastAyah)}',
+                          'Continue: ${data[s.lastSurah - 1]['en']}, ayah ${s.lastAyah}')),
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SurahPage(
+                              state: s, data: data, surah: s.lastSurah),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, idx) {
+                    final i = filtered[idx];
+                    return Card(
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: _green,
+                          child: Text(s.num(i + 1),
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 13)),
+                        ),
+                        title: Text(
+                            'সূরা ${surahsBn[i]} · ${data[i]['name']}',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(
+                            '${data[i]['en']} · ${s.num((data[i]['ayahs'] as List).length)} ${s.t('আয়াত', 'ayahs')}'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SurahPage(
+                                state: s, data: data, surah: i + 1),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class SurahPage extends StatefulWidget {
+  final AppState state;
+  final List<dynamic> data;
+  final int surah;
+  const SurahPage(
+      {super.key, required this.state, required this.data, required this.surah});
+  @override
+  State<SurahPage> createState() => _SurahPageState();
+}
+
+class _SurahPageState extends State<SurahPage> {
+  final player = AudioPlayer();
+  int? playingAyah;
+  bool surahPlaying = false;
+  final scroll = ScrollController();
+
+  @override
+  void dispose() {
+    player.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _playAyah(int ayah) async {
+    final s = widget.state;
+    try {
+      if (playingAyah == ayah && player.playing) {
+        await player.pause();
+        setState(() {});
+        return;
+      }
+      final global = QuranData.globalAyah(widget.data, widget.surah, ayah);
+      await player.setUrl(
+          'https://cdn.islamic.network/quran/audio/128/ar.alafasy/$global.mp3');
+      setState(() {
+        playingAyah = ayah;
+        surahPlaying = false;
+      });
+      s.update(() {
+        s.lastSurah = widget.surah;
+        s.lastAyah = ayah;
+      });
+      await player.play();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(s.t('অডিও চালু হয়নি — ইন্টারনেট লাগবে',
+                'Audio failed — internet needed'))));
+      }
+    }
+  }
+
+  Future<File> _surahFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/surah-${widget.surah}.mp3');
+  }
+
+  Future<void> _playSurah() async {
+    final s = widget.state;
+    try {
+      if (surahPlaying && player.playing) {
+        await player.pause();
+        setState(() {});
+        return;
+      }
+      final file = await _surahFile();
+      if (await file.exists()) {
+        await player.setFilePath(file.path);
+      } else {
+        await player.setUrl(
+            'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/${widget.surah}.mp3');
+      }
+      setState(() {
+        surahPlaying = true;
+        playingAyah = null;
+      });
+      await player.play();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(s.t('অডিও চালু হয়নি — ইন্টারনেট লাগবে',
+                'Audio failed — internet needed'))));
+      }
+    }
+  }
+
+  Future<void> _downloadSurah() async {
+    final s = widget.state;
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(s.t('ডাউনলোড হচ্ছে...', 'Downloading...'))));
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(
+          'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/${widget.surah}.mp3'));
+      final resp = await req.close();
+      final file = await _surahFile();
+      await resp.pipe(file.openWrite());
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(s.t('অফলাইনের জন্য সেভ হয়েছে ✅',
+                'Saved for offline ✅'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(s.t('ডাউনলোড হয়নি', 'Download failed'))));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.state;
+    final surah = widget.data[widget.surah - 1];
+    final ayahs = surah['ayahs'] as List;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('সূরা ${surahsBn[widget.surah - 1]}'),
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: Icon(surahPlaying && player.playing
+                ? Icons.pause_circle
+                : Icons.play_circle),
+            tooltip: s.t('পুরো সূরা শোনো', 'Play surah'),
+            onPressed: _playSurah,
+          ),
+          IconButton(
+            icon: const Icon(Icons.download),
+            tooltip: s.t('অফলাইন ডাউনলোড', 'Download offline'),
+            onPressed: _downloadSurah,
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilterChip(
+                  label: const Text('আরবি'),
+                  selected: s.showAr,
+                  onSelected: (v) => s.update(() => s.showAr = v),
+                ),
+                FilterChip(
+                  label: const Text('বাংলা'),
+                  selected: s.showBn,
+                  onSelected: (v) => s.update(() => s.showBn = v),
+                ),
+                FilterChip(
+                  label: const Text('English'),
+                  selected: s.showEn,
+                  onSelected: (v) => s.update(() => s.showEn = v),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.text_decrease),
+                  onPressed: () => s.update(
+                      () => s.quranFont = (s.quranFont - 2).clamp(14, 40)),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.text_increase),
+                  onPressed: () => s.update(
+                      () => s.quranFont = (s.quranFont + 2).clamp(14, 40)),
+                ),
+              ],
             ),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Text(
+              s.t('অডিও: Mishary Alafasy (ইন্টারনেট লাগবে, ডাউনলোড করলে অফলাইন) · অনুবাদ: bn.bengali / Sahih International (AlQuran Cloud)',
+                  'Audio: Mishary Alafasy (internet unless downloaded)'),
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              controller: scroll,
+              padding: const EdgeInsets.all(16),
+              itemCount: ayahs.length,
+              itemBuilder: (context, i) {
+                final ayah = ayahs[i] as List;
+                final key = '${widget.surah}:${i + 1}';
+                final bookmarked = s.ayahBookmarks.contains(key);
+                return Card(
+                  color: playingAyah == i + 1
+                      ? _gold.withValues(alpha: 0.2)
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: _green,
+                              child: Text(s.num(i + 1),
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 12)),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              icon: Icon(
+                                  playingAyah == i + 1 && player.playing
+                                      ? Icons.pause
+                                      : Icons.play_arrow),
+                              onPressed: () => _playAyah(i + 1),
+                            ),
+                            IconButton(
+                              icon: Icon(bookmarked
+                                  ? Icons.bookmark
+                                  : Icons.bookmark_border),
+                              color: bookmarked ? _gold : null,
+                              onPressed: () => s.update(() {
+                                if (bookmarked) {
+                                  s.ayahBookmarks.remove(key);
+                                } else {
+                                  s.ayahBookmarks.add(key);
+                                }
+                              }),
+                            ),
+                          ],
+                        ),
+                        if (s.showAr)
+                          Text(
+                            ayah[0] as String,
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                                fontSize: s.quranFont, height: 1.9),
+                          ),
+                        if (s.showBn) ...[
+                          const SizedBox(height: 8),
+                          Text(ayah[1] as String,
+                              style: TextStyle(
+                                  fontSize: s.quranFont * 0.72, height: 1.6)),
+                        ],
+                        if (s.showEn) ...[
+                          const SizedBox(height: 8),
+                          Text(ayah[2] as String,
+                              style: TextStyle(
+                                  fontSize: s.quranFont * 0.68,
+                                  height: 1.5,
+                                  fontStyle: FontStyle.italic)),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
