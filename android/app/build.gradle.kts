@@ -5,9 +5,6 @@ plugins {
     id("com.android.application")
     id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
-    // is present, so builds without it still work.
-}
-
 }
 
 // Release signing key: configured via android/key.properties (never
@@ -38,6 +35,7 @@ android {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
                 storeFile = file(keystoreProperties["storeFile"] as String)
+                storeType = "PKCS12"
                 storePassword = keystoreProperties["storePassword"] as String
             }
         }

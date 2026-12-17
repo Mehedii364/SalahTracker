@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -246,6 +247,12 @@ class AppState extends ChangeNotifier {
   int notifyAdvance = 0; // minutes before prayer
   bool kahfReminder = true;
   Map<String, bool> fasting = {}; // dateKey -> fasted
+  List<String> profiles = ['আমি'];
+  // qazaNotes[dateKey][waqt] = {'reason': ..., 'note': ...}
+  Map<String, Map<String, Map<String, String>>> qazaNotes = {};
+  Map<String, String> dailyNotes = {}; // dateKey -> note
+  Map<String, Map<String, String>> prayerNotes = {}; // dateKey -> waqt -> note
+  String profile = 'আমি';
 
   District get district => districts[districtIdx];
   double? gpsLat, gpsLng;
@@ -282,6 +289,34 @@ class AppState extends ChangeNotifier {
     useGps = _p!.getBool('useGps') ?? false;
     notifyAdvance = _p!.getInt('notifyAdvance') ?? 0;
     kahfReminder = _p!.getBool('kahfReminder') ?? true;
+    profiles = _p!.getStringList('profiles') ?? ['আমি'];
+    profile = _p!.getString('profile') ?? profiles.first;
+    final praw = _p!.getString('marks_$profile');
+    if (praw != null) {
+      final decoded = jsonDecode(praw) as Map<String, dynamic>;
+      marks = decoded.map((k, v) => MapEntry(
+          k, (v as Map<String, dynamic>).map((a, b) => MapEntry(a, '$b'))));
+    }
+    final qraw = _p!.getString('qazaNotes');
+    if (qraw != null) {
+      final decoded = jsonDecode(qraw) as Map<String, dynamic>;
+      qazaNotes = decoded.map((k, v) => MapEntry(
+          k,
+          (v as Map<String, dynamic>).map((a, b) => MapEntry(a,
+              (b as Map<String, dynamic>)
+                  .map((c, d) => MapEntry(c, '$d'))))));
+    }
+    final draw = _p!.getString('dailyNotes');
+    if (draw != null) {
+      dailyNotes = (jsonDecode(draw) as Map<String, dynamic>)
+          .map((k, v) => MapEntry(k, '$v'));
+    }
+    final pnraw = _p!.getString('prayerNotes');
+    if (pnraw != null) {
+      prayerNotes = (jsonDecode(pnraw) as Map<String, dynamic>).map((k, v) =>
+          MapEntry(k, (v as Map<String, dynamic>)
+              .map((a, b) => MapEntry(a, '$b'))));
+    }
     final fraw = _p!.getString('fasting');
     if (fraw != null) {
       fasting = (jsonDecode(fraw) as Map<String, dynamic>)
@@ -318,6 +353,12 @@ class AppState extends ChangeNotifier {
     _p?.setInt('notifyAdvance', notifyAdvance);
     _p?.setBool('kahfReminder', kahfReminder);
     _p?.setString('fasting', jsonEncode(fasting));
+    _p?.setStringList('profiles', profiles);
+    _p?.setString('profile', profile);
+    _p?.setString('marks_$profile', jsonEncode(marks));
+    _p?.setString('qazaNotes', jsonEncode(qazaNotes));
+    _p?.setString('dailyNotes', jsonEncode(dailyNotes));
+    _p?.setString('prayerNotes', jsonEncode(prayerNotes));
   }
 
   void update(void Function() fn) {
@@ -359,6 +400,21 @@ class AppState extends ChangeNotifier {
       return t('GPS পাওয়া যায়নি — জেলা বেছে নাও',
           'GPS unavailable — pick a district');
     }
+  }
+
+  void switchProfile(String name) {
+    _p?.setString('marks_$profile', jsonEncode(marks));
+    _p?.setString('qazaNotes', jsonEncode(qazaNotes));
+    profile = name;
+    final raw = _p?.getString('marks_$profile');
+    marks = {};
+    if (raw != null) {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      marks = decoded.map((k, v) => MapEntry(
+          k, (v as Map<String, dynamic>).map((a, b) => MapEntry(a, '$b'))));
+    }
+    _save();
+    notifyListeners();
   }
 
   int doneOn(DateTime d) => marks[dateKey(d)]?.length ?? 0;
@@ -676,6 +732,22 @@ class _TodayPageState extends State<TodayPage> {
         const SizedBox(height: 12),
         _hijriCard(s, now, times),
         const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.note_alt, color: _green),
+            title: Text(s.t('আজকের নোট', "Today's note")),
+            subtitle: Text(
+              (s.dailyNotes[dateKey(now)] ?? '').isEmpty
+                  ? s.t('নোট লিখতে চাপ দাও', 'Tap to write a note')
+                  : s.dailyNotes[dateKey(now)]!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.edit),
+            onTap: () => _dailyNoteDialog(context, s, now),
+          ),
+        ),
+        const SizedBox(height: 12),
         for (final w in waqts)
           Card(
             child: ListTile(
@@ -727,21 +799,29 @@ class _TodayPageState extends State<TodayPage> {
               ('alone', 'একা পড়েছি', 'Prayed alone'),
               ('qaza', 'কাজা হয়েছে', 'Missed (qaza)'),
               ('clear', 'চিহ্ন মুছো', 'Clear mark'),
+              ('note', 'নোট লিখো', 'Add note'),
             ])
               ListTile(
                 leading: const Icon(Icons.check),
                 title: Text(s.t(bnLabel, enLabel)),
                 onTap: () {
+                  if (value == 'note') {
+                    Navigator.pop(ctx);
+                    _prayerNoteDialog(context, s, w);
+                    return;
+                  }
                   s.update(() {
                     final key = dateKey(DateTime.now());
                     s.marks.putIfAbsent(key, () => {});
                     if (value == 'clear') {
                       s.marks[key]!.remove(w);
+                      s.qazaNotes[key]?.remove(w);
                     } else {
                       s.marks[key]![w] = value;
                     }
                   });
                   Navigator.pop(ctx);
+                  if (value == 'qaza') _qazaNoteDialog(context, s, w);
                 },
               ),
           ],
@@ -801,7 +881,7 @@ class TrackerPage extends StatelessWidget {
                     for (var i = 1; i < first.weekday % 7 + 1; i++)
                       const SizedBox(),
                     for (var d = 1; d <= daysInMonth; d++)
-                      _dayCell(s, DateTime(now.year, now.month, d), now),
+                      _dayCell(context, s, DateTime(now.year, now.month, d), now),
                   ],
                 ),
               ],
@@ -851,11 +931,13 @@ class TrackerPage extends StatelessWidget {
         ),
       );
 
-  Widget _dayCell(AppState s, DateTime day, DateTime now) {
+  Widget _dayCell(BuildContext context, AppState s, DateTime day, DateTime now) {
     final done = s.doneOn(day);
     final isToday = dateKey(day) == dateKey(now);
     final future = day.isAfter(now);
-    return Container(
+    return GestureDetector(
+      onTap: () => _dayDetail(context, s, day),
+      child: Container(
       margin: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: future
@@ -876,6 +958,7 @@ class TrackerPage extends StatelessWidget {
             color: done == 5 ? Colors.white : null,
           ),
         ),
+      ),
       ),
     );
   }
@@ -1157,6 +1240,30 @@ class SettingsPage extends StatelessWidget {
           child: Column(
             children: [
               ListTile(
+                leading: const Icon(Icons.family_restroom),
+                title: Text(s.t('প্রোফাইল (পরিবার)', 'Profile (family)')),
+                subtitle: Text(s.t('প্রতিজনের আলাদা হিসাব',
+                    'Separate tracker per person')),
+                trailing: DropdownButton<String>(
+                  value: s.profile,
+                  items: [
+                    for (final name in s.profiles)
+                      DropdownMenuItem(value: name, child: Text(name)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) s.switchProfile(v);
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.person_add),
+                  label: Text(s.t('নতুন প্রোফাইল যোগ', 'Add profile')),
+                  onPressed: () => _addProfile(context, s),
+                ),
+              ),
+              ListTile(
                 leading: const Icon(Icons.calculate),
                 title: Text(s.t('হিসাবের পদ্ধতি', 'Calculation method')),
                 trailing: DropdownButton<String>(
@@ -1397,6 +1504,74 @@ class MorePage extends StatelessWidget {
             ),
           ),
         ),
+        _dailyHadithCard(s),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.assessment, color: _green),
+            title: Text(s.t('রিপোর্ট কার্ড', 'Report Card')),
+            subtitle: Text(s.t('সাপ্তাহিক ও মাসিক রিপোর্ট, গ্রেডসহ',
+                'Weekly & monthly report with grade')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => ReportCardPage(state: s))),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.notes, color: _green),
+            title: Text(s.t('আমার নোট', 'My notes')),
+            subtitle: Text(s.t('সব নোট একসাথে, খুঁজে দেখা যায়',
+                'All notes, searchable')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => NotesPage(state: s))),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.book, color: _green),
+            title: Text(s.t('কুরআন — সূরার তালিকা', 'Quran — Surah index')),
+            subtitle: Text(s.t('১১৪ সূরার নাম, পড়তে চাপ দাও (quran.com)',
+                '114 surahs, tap to read (quran.com)')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => QuranPage(state: s))),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.volunteer_activism, color: _gold),
+            title: Text(s.t('নামাজের পরের মোনাজাত', 'Dua after prayer')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => MunajatPage(state: s))),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.mosque, color: _green),
+            title: Text(s.t('কাছের মসজিদ খোঁজো', 'Find nearby mosque')),
+            subtitle: Text(s.t('Maps-এ খুলবে, GPS অবস্থান থেকে',
+                'Opens in Maps from your GPS location')),
+            onTap: () => launchUrl(
+              Uri.parse(
+                  'https://www.google.com/maps/search/mosque/@${s.lat},${s.lng},15z'),
+              mode: LaunchMode.externalApplication,
+            ),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.table_chart, color: _green),
+            title: Text(s.t('এই মাসের সময়সূচি শেয়ার', 'Share month timetable')),
+            subtitle: Text(s.t('পুরো মাসের ওয়াক্তের তালিকা (text)',
+                'Whole month prayer times as text')),
+            onTap: () => SharePlus.instance
+                .share(ShareParams(text: monthTableText(s))),
+          ),
+        ),
+        _badgesCard(s),
+        _eidCard(s),
         Card(
           child: ListTile(
             leading: const Icon(Icons.share, color: _green),
@@ -1458,6 +1633,9 @@ class MorePage extends StatelessWidget {
         'fasting': s.fasting,
         'tasbih': s.tasbih,
         'qazaAdjust': s.qazaAdjust,
+        'qazaNotes': s.qazaNotes,
+        'dailyNotes': s.dailyNotes,
+        'prayerNotes': s.prayerNotes,
       });
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/salah-tracker-backup.json');
@@ -1503,6 +1681,15 @@ class MorePage extends StatelessWidget {
                   s.tasbih = ((data['tasbih'] ?? {}) as Map<String, dynamic>)
                       .map((k, v) => MapEntry(k, (v as num).toInt()));
                   s.qazaAdjust = (data['qazaAdjust'] ?? 0) as int;
+                  s.dailyNotes =
+                      ((data['dailyNotes'] ?? {}) as Map<String, dynamic>)
+                          .map((k, v) => MapEntry(k, '$v'));
+                  s.prayerNotes =
+                      ((data['prayerNotes'] ?? {}) as Map<String, dynamic>)
+                          .map((k, v) => MapEntry(
+                              k,
+                              (v as Map<String, dynamic>)
+                                  .map((a, b) => MapEntry(a, '$b'))));
                 });
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -1597,6 +1784,678 @@ class NamesPage extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+const dailyHadith = <(String, String)>[
+  ('সকল কাজ নিয়তের উপর নির্ভরশীল।', 'বুখারী, মুসলিম'),
+  ('তোমাদের মধ্যে সর্বোত্তম সে, যে কুরআন শেখে ও শেখায়।', 'বুখারী'),
+  ('পবিত্রতা ঈমানের অর্ধেক।', 'মুসলিম'),
+  ('যে আল্লাহ ও শেষ দিনে বিশ্বাস করে, সে যেন ভালো কথা বলে অথবা চুপ থাকে।', 'বুখারী, মুসলিম'),
+  ('সহজ করো, কঠিন করো না; সুসংবাদ দাও, ঘৃণা ছড়িয়ো না।', 'বুখারী, মুসলিম'),
+  ('নামাজ জান্নাতের চাবি।', 'তিরমিজি'),
+  ('দোয়াই ইবাদত।', 'তিরমিজি'),
+  ('তোমাদের কেউ পূর্ণ মুমিন হবে না, যতক্ষণ না সে তার ভাইয়ের জন্য তা-ই পছন্দ করে যা নিজের জন্য পছন্দ করে।', 'বুখারী, মুসলিম'),
+  ('আল্লাহর কাছে সবচেয়ে প্রিয় আমল হলো যা নিয়মিত করা হয়, কম হলেও।', 'বুখারী, মুসলিম'),
+  ('যে ব্যক্তি ফজরের নামাজ পড়ল, সে আল্লাহর জিম্মায় রইল।', 'মুসলিম'),
+  ('জামাতে নামাজ একা নামাজের চেয়ে ২৭ গুণ বেশি মর্যাদাপূর্ণ।', 'বুখারী, মুসলিম'),
+  ('ধৈর্য হলো আলো।', 'মুসলিম'),
+];
+
+Widget _dailyHadithCard(AppState s) {
+  final dayOfYear = DateTime.now()
+      .difference(DateTime(DateTime.now().year))
+      .inDays;
+  final (text, source) = dailyHadith[dayOfYear % dailyHadith.length];
+  return Card(
+    color: _gold.withValues(alpha: 0.15),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s.t('আজকের হাদিস', 'Hadith of the day'),
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text('“$text”', style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 4),
+          Text('— $source', style: const TextStyle(fontSize: 13)),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _badgesCard(AppState s) {
+  final streak = s.streak;
+  Widget badge(int days, String label) {
+    final earned = streak >= days;
+    return Expanded(
+      child: Column(
+        children: [
+          Icon(Icons.emoji_events,
+              size: 44, color: earned ? _gold : Colors.grey.shade400),
+          Text(s.t('${s.num(days)} দিন', '$days days'),
+              style: TextStyle(
+                  fontWeight: earned ? FontWeight.bold : FontWeight.normal)),
+          Text(label, style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  return Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s.t('ব্যাজ (streak)', 'Badges (streak)'),
+              style: const TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          Row(children: [
+            badge(7, s.t('সপ্তাহ', 'Week')),
+            badge(30, s.t('মাস', 'Month')),
+            badge(100, s.t('শত দিন', '100 days')),
+          ]),
+        ],
+      ),
+    ),
+  );
+}
+
+int daysUntilHijri(int month, int day) {
+  var d = DateTime.now();
+  for (var i = 0; i < 400; i++) {
+    final h = hijriDate(d);
+    if (h.m == month && h.d == day) return i;
+    d = d.add(const Duration(days: 1));
+  }
+  return -1;
+}
+
+Widget _eidCard(AppState s) {
+  final fitr = daysUntilHijri(10, 1);
+  final adha = daysUntilHijri(12, 10);
+  return Card(
+    child: ListTile(
+      leading: const Icon(Icons.celebration, color: _gold),
+      title: Text(s.t('ঈদ countdown (হিসাবকৃত)', 'Eid countdown (calculated)')),
+      subtitle: Text(s.t(
+          'ঈদুল ফিতর আরো ${s.num(fitr)} দিন · ঈদুল আজহা আরো ${s.num(adha)} দিন\nচাঁদ দেখার উপর নির্ভর করে দিন বদলাতে পারে',
+          'Eid al-Fitr in $fitr days · Eid al-Adha in $adha days\nMoon sighting may shift by a day')),
+    ),
+  );
+}
+
+String monthTableText(AppState s) {
+  final now = DateTime.now();
+  final days = DateTime(now.year, now.month + 1, 0).day;
+  final buf = StringBuffer()
+    ..writeln(s.t(
+        'নামাজের সময়সূচি — ${s.locationLabel} (${s.num(now.month)}/${s.num(now.year)})',
+        'Prayer timetable — ${s.district.en} (${now.month}/${now.year})'))
+    ..writeln(s.t('তারিখ | ফজর | সূর্যোদয় | যোহর | আসর | মাগরিব | এশা',
+        'Date | Fajr | Sunrise | Dhuhr | Asr | Maghrib | Isha'));
+  for (var d = 1; d <= days; d++) {
+    final t = s.timesFor(DateTime(now.year, now.month, d));
+    buf.writeln(
+        '${s.num(d)} | ${fmtTime(t['fajr']!, s.bn)} | ${fmtTime(t['sunrise']!, s.bn)} | ${fmtTime(t['dhuhr']!, s.bn)} | ${fmtTime(t['asr']!, s.bn)} | ${fmtTime(t['maghrib']!, s.bn)} | ${fmtTime(t['isha']!, s.bn)}');
+  }
+  buf.writeln(s.t('হিসাবকৃত সময় — জামাতের সময় ভিন্ন হতে পারে। নামাজ ট্র্যাকার · WAFA ZONE',
+      'Calculated times; jamaat may differ. Salah Tracker · WAFA ZONE'));
+  return buf.toString();
+}
+
+void _addProfile(BuildContext context, AppState s) {
+  final controller = TextEditingController();
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.t('নতুন প্রোফাইল', 'New profile')),
+      content: TextField(
+        controller: controller,
+        decoration: InputDecoration(
+            hintText: s.t('নাম লিখো', 'Enter name')),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.t('বাতিল', 'Cancel'))),
+        FilledButton(
+          onPressed: () {
+            final name = controller.text.trim();
+            if (name.isNotEmpty && !s.profiles.contains(name)) {
+              s.update(() => s.profiles.add(name));
+              s.switchProfile(name);
+            }
+            Navigator.pop(ctx);
+          },
+          child: Text(s.t('যোগ করো', 'Add')),
+        ),
+      ],
+    ),
+  );
+}
+
+const surahsBn = [
+  'আল-ফাতিহা', 'আল-বাকারা', 'আলে-ইমরান', 'আন-নিসা', 'আল-মায়িদা',
+  'আল-আনআম', 'আল-আরাফ', 'আল-আনফাল', 'আত-তাওবা', 'ইউনুস', 'হুদ',
+  'ইউসুফ', 'আর-রাদ', 'ইবরাহিম', 'আল-হিজর', 'আন-নাহল', 'আল-ইসরা',
+  'আল-কাহফ', 'মারইয়াম', 'ত্বা-হা', 'আল-আম্বিয়া', 'আল-হাজ্জ', 'আল-মুমিনুন',
+  'আন-নূর', 'আল-ফুরকান', 'আশ-শুআরা', 'আন-নামল', 'আল-কাসাস',
+  'আল-আনকাবুত', 'আর-রূম', 'লুকমান', 'আস-সাজদা', 'আল-আহযাব', 'সাবা',
+  'ফাতির', 'ইয়াসিন', 'আস-সাফফাত', 'সোয়াদ', 'আয-যুমার', 'গাফির',
+  'ফুসসিলাত', 'আশ-শূরা', 'আয-যুখরুফ', 'আদ-দুখান', 'আল-জাসিয়া',
+  'আল-আহকাফ', 'মুহাম্মাদ', 'আল-ফাতহ', 'আল-হুজুরাত', 'কাফ', 'আয-যারিয়াত',
+  'আত-তূর', 'আন-নাজম', 'আল-কামার', 'আর-রাহমান', 'আল-ওয়াকিয়া',
+  'আল-হাদিদ', 'আল-মুজাদালা', 'আল-হাশর', 'আল-মুমতাহিনা', 'আস-সাফফ',
+  'আল-জুমুআ', 'আল-মুনাফিকুন', 'আত-তাগাবুন', 'আত-তালাক', 'আত-তাহরিম',
+  'আল-মুলক', 'আল-কলম', 'আল-হাক্কা', 'আল-মাআরিজ', 'নূহ', 'আল-জিন',
+  'আল-মুজ্জাম্মিল', 'আল-মুদ্দাসসির', 'আল-কিয়ামা', 'আল-ইনসান',
+  'আল-মুরসালাত', 'আন-নাবা', 'আন-নাযিয়াত', 'আবাসা', 'আত-তাকভির',
+  'আল-ইনফিতার', 'আল-মুতাফফিফিন', 'আল-ইনশিকাক', 'আল-বুরূজ', 'আত-তারিক',
+  'আল-আলা', 'আল-গাশিয়া', 'আল-ফাজর', 'আল-বালাদ', 'আশ-শামস', 'আল-লাইল',
+  'আদ-দুহা', 'আশ-শারহ', 'আত-তিন', 'আল-আলাক', 'আল-কদর', 'আল-বাইয়্যিনা',
+  'আয-যালযালা', 'আল-আদিয়াত', 'আল-কারিয়া', 'আত-তাকাসুর', 'আল-আসর',
+  'আল-হুমাযা', 'আল-ফিল', 'কুরাইশ', 'আল-মাউন', 'আল-কাউসার', 'আল-কাফিরুন',
+  'আন-নাসর', 'আল-মাসাদ', 'আল-ইখলাস', 'আল-ফালাক', 'আন-নাস',
+];
+
+class QuranPage extends StatelessWidget {
+  final AppState state;
+  const QuranPage({super.key, required this.state});
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(s.t('কুরআন — সূরার তালিকা', 'Quran — Surah index')),
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: surahsBn.length,
+        itemBuilder: (context, i) => Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: _green,
+              child: Text(s.num(i + 1),
+                  style: const TextStyle(color: Colors.white, fontSize: 13)),
+            ),
+            title: Text('সূরা ${surahsBn[i]}',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(s.t('পড়তে চাপ দাও (quran.com)',
+                'Tap to read (quran.com)')),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => launchUrl(
+              Uri.parse('https://quran.com/${i + 1}'),
+              mode: LaunchMode.externalApplication,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const munajat = <(String, String)>[
+  ('আল্লাহুম্মা আন্তাস সালাম, ওয়া মিনকাস সালাম, তাবারাকতা ইয়া যাল জালালি ওয়াল ইকরাম',
+      'হে আল্লাহ, তুমিই শান্তি, তোমার থেকেই শান্তি। (মুসলিম)'),
+  ('আসতাগফিরুল্লাহ (৩ বার)', 'আল্লাহর কাছে ক্ষমা চাই। (মুসলিম)'),
+  ('আল্লাহুম্মা লা মানিআ লিমা আতাইতা, ওয়ালা মুতিয়া লিমা মানাতা, ওয়ালা ইয়ানফাউ যাল জাদ্দি মিনকাল জাদ্দ',
+      'তুমি যা দাও কেউ রোধ করতে পারে না, যা রোধ করো কেউ দিতে পারে না। (বুখারী, মুসলিম)'),
+  ('লা ইলাহা ইল্লাল্লাহু ওয়াহদাহু লা শারিকা লাহু, লাহুল মুলকু ওয়ালাহুল হামদু ওয়া হুয়া আলা কুল্লি শাইয়িন কাদির',
+      'আল্লাহ ছাড়া কোনো ইলাহ নেই, তিনি একক। (বুখারী, মুসলিম)'),
+  ('সুবহানাল্লাহ ৩৩, আলহামদুলিল্লাহ ৩৩, আল্লাহু আকবার ৩৩',
+      'প্রতি নামাজের পর পড়লে গুনাহ মাফ হয়। (মুসলিম)'),
+  ('আল্লাহুম্মা ইন্নি আসআলুকা ইলমান নাফিআ, ওয়া রিযকান তাইয়িবা, ওয়া আমালান মুতাকাব্বালা',
+      'ফজরের পরের দোয়া — উপকারী জ্ঞান, পবিত্র রিজিক, কবুলযোগ্য আমল। (ইবনে মাজাহ)'),
+  ('রাব্বানা আতিনা ফিদ দুনিয়া হাসানা, ওয়া ফিল আখিরাতি হাসানা, ওয়া কিনা আযাবান নার',
+      'দুনিয়া ও আখিরাতের কল্যাণ চাওয়া। (সূরা বাকারা ২০১)'),
+];
+
+class MunajatPage extends StatelessWidget {
+  final AppState state;
+  const MunajatPage({super.key, required this.state});
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(s.t('নামাজের পরের মোনাজাত', 'Dua after prayer')),
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: munajat.length,
+        itemBuilder: (context, i) {
+          final (dua, meaning) = munajat[i];
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(dua,
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  Text(meaning),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+const qazaReasons = ['ঘুম', 'কাজ/ডিউটি', 'সফর', 'অসুস্থ', 'ভুলে গেছি', 'অন্যান্য'];
+
+void _qazaNoteDialog(BuildContext context, AppState s, String w) {
+  var reason = qazaReasons.first;
+  final controller = TextEditingController();
+  showDialog(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: Text(s.t(
+            '${waqtBn[w]} কাজা — কারণ?', '${waqtEn[w]} qaza — why?')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final r in qazaReasons)
+                  ChoiceChip(
+                    label: Text(r),
+                    selected: reason == r,
+                    onSelected: (_) => setLocal(() => reason = r),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              decoration: InputDecoration(
+                  hintText: s.t('নোট (ইচ্ছা হলে)', 'Note (optional)')),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.t('বাদ দাও', 'Skip')),
+          ),
+          FilledButton(
+            onPressed: () {
+              s.update(() {
+                final key = dateKey(DateTime.now());
+                s.qazaNotes.putIfAbsent(key, () => {});
+                s.qazaNotes[key]![w] = {
+                  'reason': reason,
+                  'note': controller.text.trim(),
+                };
+              });
+              Navigator.pop(ctx);
+            },
+            child: Text(s.t('সেভ', 'Save')),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+void _prayerNoteDialog(BuildContext context, AppState s, String w) {
+  final key = dateKey(DateTime.now());
+  final controller =
+      TextEditingController(text: s.prayerNotes[key]?[w] ?? '');
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.t('${waqtBn[w]} — নোট', '${waqtEn[w]} — note')),
+      content: TextField(
+        controller: controller,
+        maxLines: 3,
+        decoration:
+            InputDecoration(hintText: s.t('নোট লিখো', 'Write a note')),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.t('বাতিল', 'Cancel'))),
+        FilledButton(
+          onPressed: () {
+            s.update(() {
+              s.prayerNotes.putIfAbsent(key, () => {});
+              if (controller.text.trim().isEmpty) {
+                s.prayerNotes[key]!.remove(w);
+              } else {
+                s.prayerNotes[key]![w] = controller.text.trim();
+              }
+            });
+            Navigator.pop(ctx);
+          },
+          child: Text(s.t('সেভ', 'Save')),
+        ),
+      ],
+    ),
+  );
+}
+
+void _dailyNoteDialog(BuildContext context, AppState s, DateTime day) {
+  final key = dateKey(day);
+  final controller = TextEditingController(text: s.dailyNotes[key] ?? '');
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.t('আজকের নোট', "Today's note")),
+      content: TextField(
+        controller: controller,
+        maxLines: 5,
+        decoration: InputDecoration(
+            hintText: s.t('আজকের দিন নিয়ে লিখো', 'Write about today')),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.t('বাতিল', 'Cancel'))),
+        FilledButton(
+          onPressed: () {
+            s.update(() {
+              if (controller.text.trim().isEmpty) {
+                s.dailyNotes.remove(key);
+              } else {
+                s.dailyNotes[key] = controller.text.trim();
+              }
+            });
+            Navigator.pop(ctx);
+          },
+          child: Text(s.t('সেভ', 'Save')),
+        ),
+      ],
+    ),
+  );
+}
+
+void _dayDetail(BuildContext context, AppState s, DateTime day) {
+  final key = dateKey(day);
+  final marks = s.marks[key] ?? {};
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(s.t('${s.num(day.day)}/${s.num(day.month)}/${s.num(day.year)}',
+          '${day.day}/${day.month}/${day.year}')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final w in waqts)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text(
+                  '${s.bn ? waqtBn[w] : waqtEn[w]}: ${switch (marks[w]) {
+                    'jamaat' => s.t('জামাতে', 'Jamaat'),
+                    'alone' => s.t('একা', 'Alone'),
+                    'qaza' => s.t('কাজা', 'Qaza'),
+                    _ => '—',
+                  }}'
+                  '${s.qazaNotes[key]?[w] != null ? ' (${s.qazaNotes[key]![w]!['reason']}${(s.qazaNotes[key]![w]!['note'] ?? '').isNotEmpty ? ' — ${s.qazaNotes[key]![w]!['note']}' : ''})' : ''}'
+                  '${s.prayerNotes[key]?[w] != null ? '\n   📝 ${s.prayerNotes[key]![w]}' : ''}',
+                ),
+              ),
+            if ((s.dailyNotes[key] ?? '').isNotEmpty) ...[
+              const Divider(),
+              Text('📝 ${s.dailyNotes[key]}'),
+            ],
+            if (s.fasting[key] == true)
+              Text(s.t('রোজা রেখেছি', 'Fasted')),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.t('বন্ধ', 'Close'))),
+      ],
+    ),
+  );
+}
+
+class NotesPage extends StatefulWidget {
+  final AppState state;
+  const NotesPage({super.key, required this.state});
+  @override
+  State<NotesPage> createState() => _NotesPageState();
+}
+
+class _NotesPageState extends State<NotesPage> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.state;
+    final entries = <(String, String, String)>[]; // date, label, text
+    s.dailyNotes.forEach((k, v) =>
+        entries.add((k, s.t('দিনের নোট', 'Daily note'), v)));
+    s.prayerNotes.forEach((k, v) => v.forEach((w, note) => entries.add(
+        (k, s.bn ? waqtBn[w]! : waqtEn[w]!, note))));
+    s.qazaNotes.forEach((k, v) => v.forEach((w, info) => entries.add((k,
+        '${s.bn ? waqtBn[w] : waqtEn[w]} ${s.t('কাজা', 'qaza')}',
+        '${info['reason']}${(info['note'] ?? '').isNotEmpty ? ' — ${info['note']}' : ''}'))));
+    entries.sort((a, b) => b.$1.compareTo(a.$1));
+    final filtered = entries
+        .where((e) =>
+            query.isEmpty ||
+            e.$3.toLowerCase().contains(query.toLowerCase()) ||
+            e.$2.contains(query))
+        .toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(s.t('আমার নোট', 'My notes')),
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              decoration: InputDecoration(
+                hintText: s.t('নোট খোঁজো', 'Search notes'),
+                prefixIcon: const Icon(Icons.search),
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (v) => setState(() => query = v),
+            ),
+          ),
+          Expanded(
+            child: filtered.isEmpty
+                ? Center(
+                    child: Text(s.t('কোনো নোট নেই', 'No notes yet')))
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, i) {
+                      final (date, label, text) = filtered[i];
+                      return Card(
+                        child: ListTile(
+                          title: Text(text),
+                          subtitle: Text('$date · $label'),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ReportCardPage extends StatelessWidget {
+  final AppState state;
+  const ReportCardPage({super.key, required this.state});
+
+  Map<String, dynamic> _report(AppState s, int days) {
+    final now = DateTime.now();
+    var total = 0, done = 0, jamaat = 0, qaza = 0;
+    final perWaqt = {for (final w in waqts) w: 0};
+    final reasons = <String, int>{};
+    for (var i = 0; i < days; i++) {
+      final day = now.subtract(Duration(days: i));
+      final key = dateKey(day);
+      final marks = s.marks[key] ?? {};
+      for (final w in waqts) {
+        total++;
+        final v = marks[w];
+        if (v == 'jamaat' || v == 'alone') {
+          done++;
+          perWaqt[w] = perWaqt[w]! + 1;
+          if (v == 'jamaat') jamaat++;
+        } else if (v == 'qaza') {
+          qaza++;
+          final r = s.qazaNotes[key]?[w]?['reason'];
+          if (r != null) reasons[r] = (reasons[r] ?? 0) + 1;
+        }
+      }
+    }
+    final pct = total == 0 ? 0 : (done * 100 / total).round();
+    final grade = pct >= 90
+        ? 'A+'
+        : pct >= 75
+            ? 'A'
+            : pct >= 60
+                ? 'B'
+                : pct >= 40
+                    ? 'C'
+                    : 'D';
+    var best = waqts.first, weakest = waqts.first;
+    for (final w in waqts) {
+      if (perWaqt[w]! > perWaqt[best]!) best = w;
+      if (perWaqt[w]! < perWaqt[weakest]!) weakest = w;
+    }
+    final topReasons = reasons.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return {
+      'pct': pct, 'grade': grade, 'done': done, 'total': total,
+      'jamaatPct': done == 0 ? 0 : (jamaat * 100 / done).round(),
+      'qaza': qaza, 'perWaqt': perWaqt, 'best': best, 'weakest': weakest,
+      'reasons': topReasons.take(3).toList(),
+    };
+  }
+
+  Widget _card(BuildContext context, AppState s, String title, int days) {
+    final r = _report(s, days);
+    final perWaqt = r['perWaqt'] as Map<String, int>;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+                CircleAvatar(
+                  radius: 30,
+                  backgroundColor: _green,
+                  child: Text(r['grade'] as String,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(s.t(
+                'সম্পূর্ণ ${s.num(r['pct'])}% (${s.num(r['done'])}/${s.num(r['total'])}) · জামাতে ${s.num(r['jamaatPct'])}% · কাজা ${s.num(r['qaza'])}',
+                'Completion ${r['pct']}% (${r['done']}/${r['total']}) · Jamaat ${r['jamaatPct']}% · Qaza ${r['qaza']}')),
+            const SizedBox(height: 10),
+            for (final w in waqts)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    SizedBox(
+                        width: 90,
+                        child: Text(s.bn ? waqtBn[w]! : waqtEn[w]!)),
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        value: days == 0 ? 0 : perWaqt[w]! / days,
+                        color: _green,
+                        backgroundColor: Colors.grey.shade300,
+                        minHeight: 10,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(s.num('${perWaqt[w]}/$days')),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 8),
+            Text(s.t(
+                'সেরা ওয়াক্ত: ${waqtBn[r['best']]} · দুর্বল ওয়াক্ত: ${waqtBn[r['weakest']]}',
+                'Best: ${waqtEn[r['best']]} · Weakest: ${waqtEn[r['weakest']]}')),
+            if ((r['reasons'] as List).isNotEmpty)
+              Text(s.t(
+                  'কাজা হওয়ার প্রধান কারণ: ${(r['reasons'] as List).map((e) => '${e.key} (${s.num(e.value)})').join(', ')}',
+                  'Top qaza reasons: ${(r['reasons'] as List).map((e) => '${e.key} (${e.value})').join(', ')}')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _shareText(AppState s) {
+    final w = _report(s, 7);
+    final m = _report(s, 30);
+    return s.t(
+        'নামাজ ট্র্যাকার রিপোর্ট কার্ড (${s.profile})\nসাপ্তাহিক: গ্রেড ${w['grade']}, সম্পূর্ণ ${s.num(w['pct'])}%, জামাতে ${s.num(w['jamaatPct'])}%, কাজা ${s.num(w['qaza'])}\nমাসিক: গ্রেড ${m['grade']}, সম্পূর্ণ ${s.num(m['pct'])}%, জামাতে ${s.num(m['jamaatPct'])}%, কাজা ${s.num(m['qaza'])}\n🔥 Streak ${s.num(s.streak)} দিন\n— WAFA ZONE',
+        'Salah Tracker Report Card (${s.profile})\nWeekly: grade ${w['grade']}, ${w['pct']}%, jamaat ${w['jamaatPct']}%, qaza ${w['qaza']}\nMonthly: grade ${m['grade']}, ${m['pct']}%, jamaat ${m['jamaatPct']}%, qaza ${m['qaza']}\nStreak ${s.streak} days\n— WAFA ZONE');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(s.t('রিপোর্ট কার্ড', 'Report Card')),
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share),
+            onPressed: () => SharePlus.instance
+                .share(ShareParams(text: _shareText(s))),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text('👤 ${s.profile} · 🔥 ${s.num(s.streak)} ${s.t('দিনের streak', 'day streak')}',
+              style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 12),
+          _card(context, s, s.t('সাপ্তাহিক রিপোর্ট', 'Weekly report'), 7),
+          const SizedBox(height: 12),
+          _card(context, s, s.t('মাসিক রিপোর্ট', 'Monthly report'), 30),
+        ],
       ),
     );
   }
