@@ -296,7 +296,7 @@ class AppState extends ChangeNotifier {
     final traw = _p!.getString('tasbih');
     if (traw != null) {
       tasbih = (jsonDecode(traw) as Map<String, dynamic>)
-          .map((k, v) => MapEntry(k, (v as num).toInt()));
+          .map((k, v) => MapEntry(k, int.parse('$v')));
     }
     notifyListeners();
   }
@@ -717,7 +717,7 @@ class _TodayPageState extends State<TodayPage> {
           children: [
             ListTile(
               title: Text(
-                  w == 'dhuhr' && now.weekday == DateTime.friday
+                  w == 'dhuhr' && DateTime.now().weekday == DateTime.friday
                       ? s.t('জুমা', "Jumu'ah")
                       : (s.bn ? waqtBn[w]! : waqtEn[w]!),
                   style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1537,7 +1537,7 @@ class AzkarPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         itemCount: azkar.length,
         itemBuilder: (context, i) {
-          final (dua, meaning, source, when) = azkar[i];
+          final (dua, meaning, source, whenLabel) = azkar[i];
           return Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -1546,7 +1546,7 @@ class AzkarPage extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Chip(label: Text(when)),
+                      Chip(label: Text(whenLabel)),
                       const SizedBox(width: 8),
                       Chip(label: Text(source)),
                     ],
