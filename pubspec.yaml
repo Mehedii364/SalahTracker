@@ -1,0 +1,30 @@
+name: salah_tracker
+description: "নামাজ ট্র্যাকার (Salah Tracker) — offline prayer times for all 64 districts of Bangladesh with GPS location, prayer tracker, streak, qaza counter, tasbih and qibla direction. By MD. MEHEDI HASAN, Mehedi364, WAFA ZONE."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.3
+  geolocator: ^13.0.2
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.9.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: NotoSansBengali
+      fonts:
+        - asset: assets/fonts/NotoSansBengali-Regular.ttf
+        - asset: assets/fonts/NotoSansBengali-Bold.ttf
+          weight: 700

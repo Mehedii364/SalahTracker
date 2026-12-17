@@ -1,0 +1,35 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:salah_tracker/main.dart';
+
+void main() {
+  test('64 districts, Gaibandha default first', () {
+    expect(districts.length, 64);
+    expect(districts.first.en, 'Gaibandha');
+  });
+
+  test('prayer times are ordered for Gaibandha', () {
+    final t = prayerTimes(
+        DateTime(2026, 12, 17), 25.3288, 89.5281, 'karachi', 2);
+    expect(t['fajr']!.isBefore(t['sunrise']!), isTrue);
+    expect(t['sunrise']!.isBefore(t['dhuhr']!), isTrue);
+    expect(t['dhuhr']!.isBefore(t['asr']!), isTrue);
+    expect(t['asr']!.isBefore(t['maghrib']!), isTrue);
+    expect(t['maghrib']!.isBefore(t['isha']!), isTrue);
+    // Dhaka-area sanity: Fajr in December is roughly 5:00-5:40.
+    expect(t['fajr']!.hour, inInclusiveRange(4, 6));
+    expect(t['maghrib']!.hour, inInclusiveRange(17, 18));
+  });
+
+  test('Hanafi Asr is later than Shafi Asr', () {
+    final hanafi = prayerTimes(
+        DateTime(2026, 12, 17), 23.8103, 90.4125, 'karachi', 2);
+    final shafi = prayerTimes(
+        DateTime(2026, 12, 17), 23.8103, 90.4125, 'karachi', 1);
+    expect(hanafi['asr']!.isAfter(shafi['asr']!), isTrue);
+  });
+
+  test('qibla bearing from Dhaka points west-northwest', () {
+    final b = qiblaBearing(23.8103, 90.4125);
+    expect(b, inInclusiveRange(275, 285));
+  });
+}
