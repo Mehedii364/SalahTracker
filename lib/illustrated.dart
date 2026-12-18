@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
@@ -23,6 +22,20 @@ enum Pose {
   salamLeft,
   duaHands
 }
+
+const poseAssets = <Pose, String>{
+  Pose.stand: 'assets/poses/stand.jpg',
+  Pose.takbir: 'assets/poses/takbir.jpg',
+  Pose.folded: 'assets/poses/folded.jpg',
+  Pose.ruku: 'assets/poses/ruku.jpg',
+  Pose.qawmah: 'assets/poses/qawmah.jpg',
+  Pose.sujud: 'assets/poses/sujud.jpg',
+  Pose.sitting: 'assets/poses/sitting.jpg',
+  Pose.tashahhud: 'assets/poses/tashahhud.jpg',
+  Pose.salamRight: 'assets/poses/salamRight.jpg',
+  Pose.salamLeft: 'assets/poses/salamLeft.jpg',
+  Pose.duaHands: 'assets/poses/duaHands.jpg',
+};
 
 class Step {
   final Pose pose;
@@ -264,16 +277,10 @@ class _IllustratedGuidePageState extends State<IllustratedGuidePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    height: 300,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                          colors: [Color(0xFFE8F4EC), Color(0xFFF7EFD2)],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: CustomPaint(painter: _PosePainter(s.pose)),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: Image.asset(poseAssets[s.pose]!,
+                        height: 340, width: double.infinity, fit: BoxFit.cover),
                   ),
                   const SizedBox(height: 16),
                   Text(t(s.bn, s.en),
@@ -312,8 +319,10 @@ class _IllustratedGuidePageState extends State<IllustratedGuidePage> {
                         Text(s.ar,
                             textDirection: TextDirection.rtl,
                             textAlign: TextAlign.right,
-                            style:
-                                const TextStyle(fontSize: 24, height: 2)),
+                             style: const TextStyle(
+                                fontSize: 24,
+                                height: 2,
+                                fontFamily: 'NotoNaskhArabic')),
                         const Divider(height: 24),
                         Text(t('বাংলা উচ্চারণ', 'Pronunciation'),
                             style:
@@ -387,188 +396,4 @@ class _IllustratedGuidePageState extends State<IllustratedGuidePage> {
       ),
     );
   }
-}
-
-/// Respectful vector silhouette of each prayer posture on a prayer mat.
-/// No facial features; simple jointed figure so the posture is clear.
-class _PosePainter extends CustomPainter {
-  final Pose pose;
-  const _PosePainter(this.pose);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    Offset p(double x, double y) => Offset(w * x, h * y);
-    // Prayer mat (perspective)
-    final mat = Path()
-      ..moveTo(w * .30, h * .18)
-      ..lineTo(w * .70, h * .18)
-      ..lineTo(w * .88, h * .96)
-      ..lineTo(w * .12, h * .96)
-      ..close();
-    canvas.drawPath(mat, Paint()..color = const Color(0xFF0B6B4F));
-    final inner = Path()
-      ..moveTo(w * .35, h * .24)
-      ..lineTo(w * .65, h * .24)
-      ..lineTo(w * .80, h * .90)
-      ..lineTo(w * .20, h * .90)
-      ..close();
-    canvas.drawPath(
-        inner,
-        Paint()
-          ..color = _gold
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3);
-    // Mihrab arch at top of mat
-    canvas.drawArc(
-        Rect.fromCenter(
-            center: p(.5, .30), width: w * .22, height: h * .22),
-        math.pi,
-        math.pi,
-        false,
-        Paint()
-          ..color = _gold
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3);
-
-    final body = Paint()
-      ..color = const Color(0xFFF3E9D2)
-      ..strokeWidth = w * .045
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-    final limb = Paint()
-      ..color = const Color(0xFF14532D)
-      ..strokeWidth = w * .038
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-    void line(Offset a, Offset b, [Paint? paint]) =>
-        canvas.drawLine(a, b, paint ?? limb);
-    void head(Offset c, [double r = .045]) {
-      canvas.drawCircle(c, w * r, Paint()..color = const Color(0xFFE8C39E));
-      canvas.drawArc(
-          Rect.fromCircle(center: c, radius: w * r),
-          math.pi,
-          math.pi,
-          false,
-          Paint()
-            ..color = Colors.white
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = w * .02);
-    }
-
-    switch (pose) {
-      case Pose.stand:
-      case Pose.qawmah:
-        head(p(.5, .30));
-        line(p(.5, .35), p(.5, .62), body);
-        line(p(.5, .42), p(.40, .60));
-        line(p(.5, .42), p(.60, .60));
-        line(p(.5, .62), p(.44, .90));
-        line(p(.5, .62), p(.56, .90));
-        break;
-      case Pose.takbir:
-        head(p(.5, .30));
-        line(p(.5, .35), p(.5, .62), body);
-        line(p(.5, .42), p(.36, .30));
-        line(p(.36, .30), p(.34, .20));
-        line(p(.5, .42), p(.64, .30));
-        line(p(.64, .30), p(.66, .20));
-        line(p(.5, .62), p(.44, .90));
-        line(p(.5, .62), p(.56, .90));
-        break;
-      case Pose.folded:
-        head(p(.5, .30));
-        line(p(.5, .35), p(.5, .62), body);
-        line(p(.5, .42), p(.42, .54));
-        line(p(.42, .54), p(.52, .58));
-        line(p(.5, .42), p(.58, .54));
-        line(p(.58, .54), p(.48, .58));
-        line(p(.5, .62), p(.44, .90));
-        line(p(.5, .62), p(.56, .90));
-        break;
-      case Pose.ruku:
-        head(p(.34, .42));
-        line(p(.38, .45), p(.62, .52), body);
-        line(p(.42, .47), p(.40, .68));
-        line(p(.46, .48), p(.48, .68));
-        line(p(.62, .52), p(.60, .90));
-        line(p(.62, .52), p(.68, .90));
-        break;
-      case Pose.sujud:
-        head(p(.36, .78), .042);
-        line(p(.40, .76), p(.64, .70), body);
-        line(p(.44, .75), p(.36, .88));
-        line(p(.50, .74), p(.46, .88));
-        line(p(.64, .70), p(.72, .86));
-        line(p(.72, .86), p(.84, .88));
-        line(p(.64, .70), p(.66, .88));
-        break;
-      case Pose.sitting:
-      case Pose.tashahhud:
-        head(p(.5, .34));
-        line(p(.5, .39), p(.5, .66), body);
-        if (pose == Pose.tashahhud) {
-          line(p(.5, .46), p(.60, .60));
-          line(p(.60, .60), p(.64, .52));
-          line(p(.5, .46), p(.42, .62));
-        } else {
-          line(p(.5, .46), p(.42, .64));
-          line(p(.5, .46), p(.58, .64));
-        }
-        line(p(.5, .66), p(.36, .80));
-        line(p(.36, .80), p(.58, .86));
-        line(p(.5, .66), p(.64, .80));
-        line(p(.64, .80), p(.44, .88));
-        break;
-      case Pose.salamRight:
-      case Pose.salamLeft:
-        final dx = pose == Pose.salamRight ? .045 : -.045;
-        head(p(.5 + dx, .32));
-        line(p(.5, .37), p(.5, .66), body);
-        line(p(.5, .46), p(.42, .64));
-        line(p(.5, .46), p(.58, .64));
-        line(p(.5, .66), p(.36, .80));
-        line(p(.36, .80), p(.58, .86));
-        line(p(.5, .66), p(.64, .80));
-        line(p(.64, .80), p(.44, .88));
-        // direction arrow
-        final ax = pose == Pose.salamRight ? .78 : .22;
-        final dir = pose == Pose.salamRight ? 1 : -1;
-        line(p(ax - .06 * dir, .30), p(ax + .06 * dir, .30),
-            Paint()
-              ..color = _gold
-              ..strokeWidth = 5
-              ..strokeCap = StrokeCap.round);
-        line(p(ax + .02 * dir, .25), p(ax + .07 * dir, .30),
-            Paint()
-              ..color = _gold
-              ..strokeWidth = 5
-              ..strokeCap = StrokeCap.round);
-        line(p(ax + .02 * dir, .35), p(ax + .07 * dir, .30),
-            Paint()
-              ..color = _gold
-              ..strokeWidth = 5
-              ..strokeCap = StrokeCap.round);
-        break;
-      case Pose.duaHands:
-        head(p(.5, .34));
-        line(p(.5, .39), p(.5, .66), body);
-        line(p(.5, .46), p(.40, .58));
-        line(p(.40, .58), p(.40, .48));
-        line(p(.5, .46), p(.60, .58));
-        line(p(.60, .58), p(.60, .48));
-        canvas.drawCircle(p(.40, .46), w * .025,
-            Paint()..color = const Color(0xFFE8C39E));
-        canvas.drawCircle(p(.60, .46), w * .025,
-            Paint()..color = const Color(0xFFE8C39E));
-        line(p(.5, .66), p(.36, .80));
-        line(p(.36, .80), p(.58, .86));
-        line(p(.5, .66), p(.64, .80));
-        line(p(.64, .80), p(.44, .88));
-        break;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PosePainter old) => old.pose != pose;
 }

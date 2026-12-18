@@ -58,6 +58,10 @@ void main() {
     expect(steps.any((e) => e.pose == Pose.sujud), isTrue);
     expect(steps.any((e) => e.pose == Pose.salamRight), isTrue);
     expect(steps.any((e) => e.pose == Pose.salamLeft), isTrue);
+    expect(poseAssets.length, Pose.values.length);
+    for (final v in poseAssets.values) {
+      expect(v.startsWith('assets/poses/'), isTrue);
+    }
     for (final e in steps) {
       expect(e.ar.isNotEmpty, isTrue);
       expect(e.pron.isNotEmpty, isTrue);

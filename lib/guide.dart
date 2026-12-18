@@ -385,7 +385,7 @@ Widget _secCard(BuildContext context, _Sec s, int n) {
                   Text(s.ar!,
                       textDirection: TextDirection.rtl,
                       textAlign: TextAlign.right,
-                      style: const TextStyle(fontSize: 21, height: 1.9)),
+                      style: const TextStyle(fontSize: 21, height: 1.9, fontFamily: 'NotoNaskhArabic')),
                   if (s.tr != null) ...[
                     const SizedBox(height: 8),
                     Text(s.tr!, style: const TextStyle(height: 1.5)),
@@ -570,7 +570,7 @@ class _SuraPageState extends State<_SuraPage> {
                   Text(a[0],
                       textDirection: TextDirection.rtl,
                       textAlign: TextAlign.right,
-                      style: TextStyle(fontSize: _fs, height: 2)),
+                      style: TextStyle(fontSize: _fs, height: 2, fontFamily: 'NotoNaskhArabic')),
                   if (_meaning) ...[
                     const Divider(height: 24),
                     Text(a[1], style: const TextStyle(height: 1.55)),
@@ -618,7 +618,7 @@ class _SpecialAyahPage extends StatelessWidget {
                   Text(a[1],
                       textDirection: TextDirection.rtl,
                       textAlign: TextAlign.right,
-                      style: const TextStyle(fontSize: 24, height: 2)),
+                      style: const TextStyle(fontSize: 24, height: 2, fontFamily: 'NotoNaskhArabic')),
                   const Divider(height: 24),
                   Text(a[2], style: const TextStyle(height: 1.55)),
                 ],

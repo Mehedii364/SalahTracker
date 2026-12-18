@@ -55,19 +55,19 @@ jobs:
       - name: Build release APK (arm64 + universal, signed)
         run: |
           flutter build apk --release --target-platform android-arm64
-          cp build/app/outputs/flutter-apk/app-release.apk Salah-Tracker-v1.1.0-arm64.apk
+          cp build/app/outputs/flutter-apk/app-release.apk Salah-Tracker-v1.1.1-arm64.apk
           flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk Salah-Tracker-v1.1.0-universal.apk
+          cp build/app/outputs/flutter-apk/app-release.apk Salah-Tracker-v1.1.1-universal.apk
           ls -lh Salah-Tracker-*.apk
 
       - name: Upload arm64 APK
         uses: actions/upload-artifact@v4
         with:
-          name: Salah-Tracker-v1.1.0-arm64
-          path: Salah-Tracker-v1.1.0-arm64.apk
+          name: Salah-Tracker-v1.1.1-arm64
+          path: Salah-Tracker-v1.1.1-arm64.apk
 
       - name: Upload universal APK
         uses: actions/upload-artifact@v4
         with:
-          name: Salah-Tracker-v1.1.0-universal
-          path: Salah-Tracker-v1.1.0-universal.apk
+          name: Salah-Tracker-v1.1.1-universal
+          path: Salah-Tracker-v1.1.1-universal.apk
