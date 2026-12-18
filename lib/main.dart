@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import 'guide.dart';
 
 // Salah Tracker (নামাজ ট্র্যাকার) — offline prayer times + tracker.
 // MD. MEHEDI HASAN · Mehedi364 · WAFA ZONE
@@ -561,21 +562,62 @@ class SalahApp extends StatelessWidget {
         title: 'Salah Tracker',
         debugShowCheckedModeBanner: false,
         themeMode: state.dark ? ThemeMode.dark : ThemeMode.light,
-        theme: ThemeData(
-          useMaterial3: true,
-          fontFamily: 'NotoSansBengali',
-          colorSchemeSeed: _green,
-        ),
-        darkTheme: ThemeData(
-          useMaterial3: true,
-          fontFamily: 'NotoSansBengali',
-          brightness: Brightness.dark,
-          colorSchemeSeed: _green,
-        ),
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
         home: HomePage(state: state),
       ),
     );
   }
+}
+
+ThemeData _theme(Brightness b) {
+  final scheme = ColorScheme.fromSeed(seedColor: _green, brightness: b);
+  return ThemeData(
+    useMaterial3: true,
+    fontFamily: 'NotoSansBengali',
+    colorScheme: scheme,
+    scaffoldBackgroundColor:
+        b == Brightness.light ? const Color(0xFFF4F7F2) : null,
+    cardTheme: CardThemeData(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .55)),
+      ),
+      margin: const EdgeInsets.only(bottom: 10),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 68,
+      indicatorColor: _gold.withValues(alpha: .28),
+      labelTextStyle: WidgetStateProperty.all(
+          const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+    ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: _green,
+      foregroundColor: Colors.white,
+      elevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+          fontFamily: 'NotoSansBengali',
+          fontSize: 20,
+          fontWeight: FontWeight.bold,
+          color: Colors.white),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        padding: const EdgeInsets.symmetric(vertical: 14),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ),
+    listTileTheme: const ListTileThemeData(
+      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    ),
+  );
 }
 
 class HomePage extends StatefulWidget {
@@ -595,16 +637,39 @@ class _HomePageState extends State<HomePage> {
       TrackerPage(state: s),
       TasbihPage(state: s),
       QiblaPage(state: s),
+      LearnPage(
+        bn: s.bn,
+        onQuran: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => QuranPage(state: s))),
+        onAzkar: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => AzkarPage(state: s))),
+        onNames: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => NamesPage(state: s))),
+        onMunajat: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => MunajatPage(state: s))),
+        onTasbih: () => setState(() => _tab = 2),
+        onQibla: () => setState(() => _tab = 3),
+      ),
       MorePage(state: s),
-      SettingsPage(state: s),
     ];
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) => Scaffold(
         appBar: AppBar(
           title: Text(s.t('নামাজ ট্র্যাকার', 'Salah Tracker')),
-          backgroundColor: _green,
-          foregroundColor: Colors.white,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.settings),
+              tooltip: s.t('সেটিংস', 'Settings'),
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                            appBar: AppBar(
+                                title: Text(s.t('সেটিংস', 'Settings'))),
+                            body: SettingsPage(state: s),
+                          ))),
+            ),
+          ],
         ),
         body: pages[_tab],
         bottomNavigationBar: NavigationBar(
@@ -624,11 +689,11 @@ class _HomePageState extends State<HomePage> {
                 icon: const Icon(Icons.explore),
                 label: s.t('কিবলা', 'Qibla')),
             NavigationDestination(
+                icon: const Icon(Icons.school),
+                label: s.t('শিখুন', 'Learn')),
+            NavigationDestination(
                 icon: const Icon(Icons.menu_book),
                 label: s.t('আরো', 'More')),
-            NavigationDestination(
-                icon: const Icon(Icons.settings),
-                label: s.t('সেটিংস', 'Settings')),
           ],
         ),
       ),
@@ -1370,8 +1435,8 @@ class SettingsPage extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Text(
               s.t(
-                'নামাজ ট্র্যাকার v1.0.0\nMD. MEHEDI HASAN · Mehedi364 · WAFA ZONE\n\nসময় ফোনেই হিসাব করা হয় (হিসাবকৃত), মসজিদের জামাতের সময় ভিন্ন হতে পারে। কোনো তথ্য ফোনের বাইরে যায় না — GPS লোকেশনও শুধু এই ফোনেই সেভ থাকে।',
-                'Salah Tracker v1.0.0\nMD. MEHEDI HASAN · Mehedi364 · WAFA ZONE\n\nTimes are calculated on-device; jamaat times may differ. No data leaves this phone — GPS location is stored only on this device.',
+                'নামাজ ট্র্যাকার v1.1.0\nMD. MEHEDI HASAN · Mehedi364 · WAFA ZONE\n\nসময় ফোনেই হিসাব করা হয় (হিসাবকৃত), মসজিদের জামাতের সময় ভিন্ন হতে পারে। কোনো তথ্য ফোনের বাইরে যায় না — GPS লোকেশনও শুধু এই ফোনেই সেভ থাকে।',
+                'Salah Tracker v1.1.0\nMD. MEHEDI HASAN · Mehedi364 · WAFA ZONE\n\nTimes are calculated on-device; jamaat times may differ. No data leaves this phone — GPS location is stored only on this device.',
               ),
             ),
           ),

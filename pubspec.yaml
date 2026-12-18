@@ -1,7 +1,7 @@
 name: salah_tracker
 description: "নামাজ ট্র্যাকার (Salah Tracker) — offline prayer times for all 64 districts of Bangladesh with GPS location, prayer tracker, streak, qaza counter, tasbih and qibla direction. By MD. MEHEDI HASAN, Mehedi364, WAFA ZONE."
 publish_to: "none"
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

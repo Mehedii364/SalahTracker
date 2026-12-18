@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salah_tracker/main.dart';
+import 'package:salah_tracker/sura_data.dart';
 
 void main() {
   test('64 districts, Gaibandha default first', () {
@@ -39,5 +40,14 @@ void main() {
   test('qibla bearing from Dhaka points west-northwest', () {
     final b = qiblaBearing(23.8103, 90.4125);
     expect(b, inInclusiveRange(275, 285));
+  });
+
+  test('namaz suras complete from verified quran asset', () {
+    expect(namazSuras.length, 21);
+    expect(namazSuras.first.n, 1);
+    expect(namazSuras.first.ayahs.length, 7);
+    expect(namazSuras.last.n, 114);
+    expect(specialAyahs.length, 5);
+    expect(specialAyahs.first.first, '2:255');
   });
 }
