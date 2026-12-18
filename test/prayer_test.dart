@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salah_tracker/main.dart';
 import 'package:salah_tracker/sura_data.dart';
+import 'package:salah_tracker/illustrated.dart';
 
 void main() {
   test('64 districts, Gaibandha default first', () {
@@ -49,5 +50,19 @@ void main() {
     expect(namazSuras.last.n, 114);
     expect(specialAyahs.length, 5);
     expect(specialAyahs.first.first, '2:255');
+  });
+
+  test('illustrated guide covers standing to salam', () {
+    expect(steps.length, 16);
+    expect(steps.first.pose, Pose.stand);
+    expect(steps.any((e) => e.pose == Pose.sujud), isTrue);
+    expect(steps.any((e) => e.pose == Pose.salamRight), isTrue);
+    expect(steps.any((e) => e.pose == Pose.salamLeft), isTrue);
+    for (final e in steps) {
+      expect(e.ar.isNotEmpty, isTrue);
+      expect(e.pron.isNotEmpty, isTrue);
+      expect(e.meanBn.isNotEmpty, isTrue);
+      expect(e.meanEn.isNotEmpty, isTrue);
+    }
   });
 }

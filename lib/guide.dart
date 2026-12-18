@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'sura_data.dart';
+import 'illustrated.dart';
 
 // নামাজ শেখা (Learn Salah) — v1.1.0
 // MD. MEHEDI HASAN · Mehedi364 · WAFA ZONE
@@ -254,6 +255,23 @@ class LearnPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        Card(
+          color: _gold.withValues(alpha: .18),
+          child: ListTile(
+            leading: const CircleAvatar(
+                backgroundColor: _g,
+                child: Icon(Icons.image, color: Colors.white)),
+            title: Text(t('ছবিসহ নামাজ গাইড', 'Illustrated Salah Guide'),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(t(
+                'জায়নামাজে দাঁড়ানো থেকে সালাম — প্রতিটি ধাপে ছবি, আরবি, উচ্চারণ, অর্থ ও speaker',
+                'Standing to salam — picture, Arabic, pronunciation, meaning & speaker')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(
+                    builder: (_) => IllustratedGuidePage(bn: bn))),
+          ),
+        ),
         Card(
           child: ListTile(
             leading: const CircleAvatar(
